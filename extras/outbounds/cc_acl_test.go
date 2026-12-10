@@ -383,7 +383,7 @@ func TestCCACLUDPProtocolDrop(t *testing.T) {
 	inner := ob.udp[0]
 	require.IsType(t, &ccUDPConn{}, conn)
 
-	krpc := []byte(ccTestKRPCMessages()["get_peers query"])
+	krpc := []byte(ccTestKRPCMessages()["announce_peer query"])
 	quic := ccTestQUICShort(0x41)
 	send := func(b []byte, host string, port uint16) {
 		n, err := conn.WriteTo(b, &AddrEx{Host: host, Port: port}) // as udpConnAdapter passes it: no Info

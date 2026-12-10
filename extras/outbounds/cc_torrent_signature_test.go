@@ -136,8 +136,8 @@ func ccTestHTTPAnnounces() map[string]string {
 
 func ccTestHTTPScrapes() map[string]string {
 	return map[string]string{
-		"scrape":        "GET /scrape?info_hash=%9b%a1%bd%1a%e7H%c8%15%e2%f7%e3%3c%5d%07A%28T%86%b3%c9 HTTP/1.1\r\n\r\n",
-		"scrape php":    "GET /tracker/scrape.php?info_hash=%9b%a1%bd%1a%e7H%c8%15%e2%f7%e3%3c%5d%07A%28T%86%b3%c9&info_hash=%D5%FF%22%C8%C1%E1%84%A7%DE%A1%C0%9F%88%A9%A5%22%B1%DB%A3%0F HTTP/1.1\r\n\r\n",
+		"scrape":         "GET /scrape?info_hash=%9b%a1%bd%1a%e7H%c8%15%e2%f7%e3%3c%5d%07A%28T%86%b3%c9 HTTP/1.1\r\n\r\n",
+		"scrape php":     "GET /tracker/scrape.php?info_hash=%9b%a1%bd%1a%e7H%c8%15%e2%f7%e3%3c%5d%07A%28T%86%b3%c9&info_hash=%D5%FF%22%C8%C1%E1%84%A7%DE%A1%C0%9F%88%A9%A5%22%B1%DB%A3%0F HTTP/1.1\r\n\r\n",
 		"passkey scrape": "GET /0123abcd/scrape?info_hash=bbbbbbbbbbbbbbbbbbbb HTTP/1.0\r\n\r\n",
 	}
 }
@@ -146,7 +146,7 @@ func ccTestHTTPScrapes() map[string]string {
 // misses) that must never match. A false match bans an innocent user.
 func ccTestHTTPNegatives() []string {
 	ih := "%9b%a1%bd%1a%e7H%c8%15%e2%f7%e3%3c%5d%07A%28T%86%b3%c9" // 20 bytes
-	pid := "-qB5140-u3Wv.rA1x7yS"                                   // 20 bytes
+	pid := "-qB5140-u3Wv.rA1x7yS"                                  // 20 bytes
 	hex40 := strings.Repeat("ab", 20)
 	paths := []string{
 		"/", "/index.html", "/announce", "/announce/", "/announce.php", "/announce.html",
@@ -320,9 +320,30 @@ func TestCCURLDecodedLen(t *testing.T) {
 func TestCCTorrentDatagramKindPositive(t *testing.T) {
 	assert.Equal(t, ccTorrentUDPTracker, ccTorrentDatagramKind(ccTestUDPTrackerConnect(), 6969))
 	assert.Equal(t, ccTorrentUDPTracker, ccTorrentDatagramKind(ccTestUDPTrackerConnect(), 80))
+	announce := ccTestKRPCMessages()["announce_peer query"]
+	assert.Equal(t, ccTorrentDHTAnnounce, ccTorrentDatagramKind([]byte(announce), 6881))
+	// Keys in another (still sorted-or-not) order, libtorrent's "v" and BEP 42 "ip".
+	reordered := "d1:t2:aa1:y1:q1:q13:announce_peer1:v4:LT\x01\x021:ad2:id20:" + ccTestNodeID +
+		"9:info_hash20:" + ccTestInfoHash + "4:porti6881e5:token8:aoeusnthee"
+	assert.Equal(t, ccTorrentDHTAnnounce, ccTorrentDatagramKind([]byte(reordered), 6881))
+}
+
+// An open client with no active torrent still talks DHT: get_peers to random
+// targets (routing-table refresh), pings and answers to other nodes. None of
+// it may count, or a user is banned for an idle program (stand 2026-12-10).
+func TestCCTorrentDHTIdleIsNotASignal(t *testing.T) {
 	for name, msg := range ccTestKRPCMessages() {
-		assert.Equal(t, ccTorrentDHT, ccTorrentDatagramKind([]byte(msg), 6881), name)
+		if name == "announce_peer query" {
+			continue
+		}
+		assert.Equal(t, ccTorrentNone, ccTorrentDatagramKind([]byte(msg), 6881), name)
 	}
+	// announce_peer as a response or an error body is not a query.
+	asResponse := "d1:q13:announce_peer1:rd2:id20:" + ccTestNodeID + "e1:t2:aa1:y1:re"
+	assert.Equal(t, ccTorrentNone, ccTorrentDatagramKind([]byte(asResponse), 6881))
+	// Method name that only starts like announce_peer.
+	prefix := "d1:ad2:id20:" + ccTestNodeID + "e1:q14:announce_peerx1:t2:aa1:y1:qe"
+	assert.Equal(t, ccTorrentNone, ccTorrentDatagramKind([]byte(prefix), 6881))
 }
 
 func TestCCTorrentUTPPositive(t *testing.T) {
@@ -330,10 +351,10 @@ func TestCCTorrentUTPPositive(t *testing.T) {
 		b    []byte
 		kind ccTorrentSignature
 	}{
-		"syn":                   {ccTestUTP(ccUTPTypeSyn, 0x1234, 0xdeadbeef, 0, nil, nil), ccTorrentUTP},
-		"syn with ext bits":     {ccTestUTP(ccUTPTypeSyn, 0x1234, 0xdeadbeef, 0, [][2][]byte{ccTestUTPBitsExt}, nil), ccTorrentUTP},
-		"data with handshake":   {ccTestUTP(ccUTPTypeData, 0x1235, 7, 9, nil, ccTestHandshake()), ccTorrentUTPHandshake},
-		"data, ext, handshake":  {ccTestUTP(ccUTPTypeData, 0x1235, 7, 9, [][2][]byte{ccTestUTPSackExt}, ccTestHandshake()), ccTorrentUTPHandshake},
+		"syn":                  {ccTestUTP(ccUTPTypeSyn, 0x1234, 0xdeadbeef, 0, nil, nil), ccTorrentUTP},
+		"syn with ext bits":    {ccTestUTP(ccUTPTypeSyn, 0x1234, 0xdeadbeef, 0, [][2][]byte{ccTestUTPBitsExt}, nil), ccTorrentUTP},
+		"data with handshake":  {ccTestUTP(ccUTPTypeData, 0x1235, 7, 9, nil, ccTestHandshake()), ccTorrentUTPHandshake},
+		"data, ext, handshake": {ccTestUTP(ccUTPTypeData, 0x1235, 7, 9, [][2][]byte{ccTestUTPSackExt}, ccTestHandshake()), ccTorrentUTPHandshake},
 	}
 	for name, c := range cases {
 		assert.Equal(t, c.kind, ccTorrentDatagramKind(c.b, 6881), name)
@@ -440,13 +461,13 @@ func TestCCTorrentDatagramKindNegative(t *testing.T) {
 		"udp tracker short":     ccTestUDPTrackerConnect()[:15],
 		"udp tracker action 1":  trackerAnnounce,
 		"bencoded torrent":      []byte("d8:announce30:http://tracker.example/announce4:infod6:lengthi1e4:name1:aee"),
-		"krpc without t":        []byte("d1:ad2:id20:" + ccTestNodeID + "e1:q4:ping1:y1:qe"),
-		"krpc bad y":            []byte("d1:ad2:id20:" + ccTestNodeID + "e1:q4:ping1:t2:aa1:y1:xe"),
-		"query without a":       []byte("d1:q4:ping1:t2:aa1:y1:qe"),
-		"response r not dict":   []byte("d1:r4:abcd1:t2:aa1:y1:re"),
-		"krpc trailing garbage": []byte(krpc["ping query"] + "x"),
-		"krpc truncated":        []byte(krpc["ping query"][:30]),
-		"krpc substrings only":  []byte("dxx1:y1:q1:t2:aa1:ad2:id20:" + ccTestNodeID + "ee"),
+		"krpc without t":        []byte("d1:ad2:id20:" + ccTestNodeID + "e1:q13:announce_peer1:y1:qe"),
+		"krpc bad y":            []byte("d1:ad2:id20:" + ccTestNodeID + "e1:q13:announce_peer1:t2:aa1:y1:xe"),
+		"query without a":       []byte("d1:q13:announce_peer1:t2:aa1:y1:qe"),
+		"a not dict":            []byte("d1:a4:abcd1:q13:announce_peer1:t2:aa1:y1:qe"),
+		"krpc trailing garbage": []byte(krpc["announce_peer query"] + "x"),
+		"krpc truncated":        []byte(krpc["announce_peer query"][:60]),
+		"krpc substrings only":  []byte("dxx1:y1:q1:t2:aa1:q13:announce_peer1:ad2:id20:" + ccTestNodeID + "ee"),
 		"random":                ccTestRandom(6, 1200),
 	}
 	for name, data := range cases {
@@ -526,6 +547,6 @@ func TestCCSignatureAllocs(t *testing.T) {
 
 func TestCCTorrentSignatureNames(t *testing.T) {
 	got := fmt.Sprint(ccTorrentHandshake, ccTorrentAnnounce, ccTorrentScrape, ccTorrentUDPTracker,
-		ccTorrentDHT, ccTorrentUTP, ccTorrentUTPHandshake, ccTorrentNone)
-	assert.Equal(t, "handshake announce scrape udp_tracker dht utp utp_handshake none", got)
+		ccTorrentDHTAnnounce, ccTorrentUTP, ccTorrentUTPHandshake, ccTorrentNone)
+	assert.Equal(t, "handshake announce scrape udp_tracker dht_announce utp utp_handshake none", got)
 }

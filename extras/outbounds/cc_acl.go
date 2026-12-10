@@ -42,7 +42,7 @@ type ProtocolMatch struct {
 	Source      string // client address, "" if unknown
 	Destination string // requested host:port
 	Protocol    string // e.g. "bittorrent"
-	Signature   string // which signature matched, e.g. "handshake", "dht", "utp"
+	Signature   string // which signature matched, e.g. "handshake", "dht_announce", "utp"
 	Outbound    string // outbound of the rule that matched with the protocol, "" = none (default)
 	Rejected    bool   // the traffic is cut / dropped
 }

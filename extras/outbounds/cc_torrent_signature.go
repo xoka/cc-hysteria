@@ -19,7 +19,7 @@ const (
 	ccTorrentAnnounce
 	ccTorrentScrape
 	ccTorrentUDPTracker
-	ccTorrentDHT
+	ccTorrentDHTAnnounce
 	ccTorrentUTP
 	ccTorrentUTPHandshake
 )
@@ -34,8 +34,8 @@ func (k ccTorrentSignature) String() string {
 		return "scrape"
 	case ccTorrentUDPTracker:
 		return "udp_tracker"
-	case ccTorrentDHT:
-		return "dht"
+	case ccTorrentDHTAnnounce:
+		return "dht_announce"
 	case ccTorrentUTP:
 		return "utp"
 	case ccTorrentUTPHandshake:
@@ -235,8 +235,8 @@ func ccTorrentDatagramKind(b []byte, port uint16) ccTorrentSignature {
 		binary.BigEndian.Uint32(b[8:]) == 0 {
 		return ccTorrentUDPTracker
 	}
-	if ccIsKRPC(b) {
-		return ccTorrentDHT
+	if ccIsDHTAnnouncePeer(b) {
+		return ccTorrentDHTAnnounce
 	}
 	return ccUTPKind(b, port)
 }
@@ -307,19 +307,24 @@ func ccUTPHeaderEnd(b []byte) int {
 	return i
 }
 
-// ccIsKRPC reports whether b is exactly one well-formed bencoded dictionary
-// that is a DHT KRPC message (BEP 5): a string "t" (transaction id), a
-// one-byte string "y" of q, r or e, and the body matching y: a dictionary "a"
-// plus a string "q" for queries, a dictionary "r" for responses, a list "e"
-// for errors. The whole datagram must be consumed by the dictionary.
-func ccIsKRPC(b []byte) bool {
+// ccIsDHTAnnouncePeer reports whether b is a DHT announce_peer query (BEP 5):
+// exactly one well-formed bencoded dictionary with a string "t" (transaction
+// id), "y" = "q", "q" = "announce_peer" and a dictionary "a". The whole
+// datagram must be consumed by the dictionary.
+//
+// Other DHT traffic is not a signal. An open client with no active torrent
+// keeps its routing table fresh with get_peers to random targets (one node
+// each, about every 5 s), pings, and answers other nodes' queries; that would
+// ban a user for an idle program. announce_peer is sent only for a torrent the
+// client downloads or seeds (stand 2026-12-10: 0 in ~34 min idle, 15-16 per
+// torrent start, repeated every dht_announce_interval, 15 min by default).
+func ccIsDHTAnnouncePeer(b []byte) bool {
 	if len(b) < 12 || b[0] != 'd' || b[len(b)-1] != 'e' {
 		return false
 	}
 	var (
-		hasT, hasQ          bool
-		y                   byte
-		aDict, rDict, eList bool
+		hasT, announce, aDict bool
+		y                     byte
 	)
 	i := 1
 	for i < len(b) && b[i] != 'e' {
@@ -342,30 +347,16 @@ func ccIsKRPC(b []byte) bool {
 					y = b[s]
 				}
 			case 'q':
-				hasQ = b[vs] >= '0' && b[vs] <= '9'
+				if s, e := ccBencodeString(b, vs); s >= 0 {
+					announce = string(b[s:e]) == "announce_peer"
+				}
 			case 'a':
 				aDict = b[vs] == 'd'
-			case 'r':
-				rDict = b[vs] == 'd'
-			case 'e':
-				eList = b[vs] == 'l'
 			}
 		}
 		i = ve
 	}
-	if i != len(b)-1 || !hasT {
-		return false
-	}
-	switch y {
-	case 'q':
-		return hasQ && aDict
-	case 'r':
-		return rDict
-	case 'e':
-		return eList
-	default:
-		return false
-	}
+	return i == len(b)-1 && hasT && y == 'q' && announce && aDict
 }
 
 // ccBencodeString parses a bencoded string "<len>:<bytes>" at i and returns
