@@ -1686,6 +1686,7 @@ func (c *serverConfig) Config() (*server.Config, error) {
 		c.fillConn,
 		c.fillTLSConfig,
 		c.fillQUICConfig,
+		c.fillCCStatelessResetKey, // FORK (cc): stable stateless reset key, see cc_stateless_reset.go
 		c.fillRequestHook,
 		c.fillOutboundConfig,
 		c.fillCongestionConfig,
