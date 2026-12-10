@@ -104,7 +104,7 @@ func TestCCStatelessResetKeyVector(t *testing.T) {
 	}
 	priv := ed25519.NewKeyFromSeed(seed)
 	dir := t.TempDir()
-	key, err := ccStatelessResetKeyFromTLS(ccWriteCert(t, dir, priv), ccWritePKCS8(t, dir, "key.pem", priv))
+	key, err := ccStatelessResetKeyFromTLS(ccWriteCert(t, dir, priv), ccWritePKCS8(t, dir, "key.pem", priv), nil)
 	require.NoError(t, err)
 	assert.Equal(t, "395d11e681ebd34fbfc65fa21dce6367302f3349fdf2246ac24f67e73263ef6a", hex.EncodeToString(key[:]))
 }
@@ -135,9 +135,9 @@ func TestCCStatelessResetKeyIgnoresKeyEncoding(t *testing.T) {
 		cert := ccWriteCert(t, dir, priv)
 		sec1, err := x509.MarshalECPrivateKey(priv)
 		require.NoError(t, err)
-		k8, err := ccStatelessResetKeyFromTLS(cert, ccWritePKCS8(t, dir, "pkcs8.pem", priv))
+		k8, err := ccStatelessResetKeyFromTLS(cert, ccWritePKCS8(t, dir, "pkcs8.pem", priv), nil)
 		require.NoError(t, err)
-		k1, err := ccStatelessResetKeyFromTLS(cert, ccWriteKey(t, dir, "sec1.pem", "EC PRIVATE KEY", sec1))
+		k1, err := ccStatelessResetKeyFromTLS(cert, ccWriteKey(t, dir, "sec1.pem", "EC PRIVATE KEY", sec1), nil)
 		require.NoError(t, err)
 		assert.Equal(t, *k8, *k1)
 	})
@@ -147,9 +147,9 @@ func TestCCStatelessResetKeyIgnoresKeyEncoding(t *testing.T) {
 		priv, err := rsa.GenerateKey(rand.Reader, 2048)
 		require.NoError(t, err)
 		cert := ccWriteCert(t, dir, priv)
-		k8, err := ccStatelessResetKeyFromTLS(cert, ccWritePKCS8(t, dir, "pkcs8.pem", priv))
+		k8, err := ccStatelessResetKeyFromTLS(cert, ccWritePKCS8(t, dir, "pkcs8.pem", priv), nil)
 		require.NoError(t, err)
-		k1, err := ccStatelessResetKeyFromTLS(cert, ccWriteKey(t, dir, "pkcs1.pem", "RSA PRIVATE KEY", x509.MarshalPKCS1PrivateKey(priv)))
+		k1, err := ccStatelessResetKeyFromTLS(cert, ccWriteKey(t, dir, "pkcs1.pem", "RSA PRIVATE KEY", x509.MarshalPKCS1PrivateKey(priv)), nil)
 		require.NoError(t, err)
 		assert.Equal(t, *k8, *k1)
 	})
@@ -171,9 +171,9 @@ func TestCCStatelessResetKeyIgnoresKeyEncoding(t *testing.T) {
 		}
 		crlfPath := filepath.Join(dir, "crlf.pem")
 		require.NoError(t, os.WriteFile(crlfPath, crlf, 0o600))
-		kLF, err := ccStatelessResetKeyFromTLS(cert, lf)
+		kLF, err := ccStatelessResetKeyFromTLS(cert, lf, nil)
 		require.NoError(t, err)
-		kCRLF, err := ccStatelessResetKeyFromTLS(cert, crlfPath)
+		kCRLF, err := ccStatelessResetKeyFromTLS(cert, crlfPath, nil)
 		require.NoError(t, err)
 		assert.Equal(t, *kLF, *kCRLF)
 	})
@@ -246,4 +246,26 @@ func TestCCStatelessResetKeyInConfig(t *testing.T) {
 	require.NotNil(t, first.StatelessResetKey)
 	require.NotNil(t, second.StatelessResetKey)
 	assert.Equal(t, *first.StatelessResetKey, *second.StatelessResetKey)
+}
+
+// FORK (cc): servers sharing a TLS key pair get different reset keys through the
+// per-server salt; the same salt gives the same key.
+func TestCCStatelessResetKeySalt(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	cert, key := ccWriteCert(t, dir, priv), ccWritePKCS8(t, dir, "key.pem", priv)
+	a1, err := ccStatelessResetKeyFromTLS(cert, key, []byte("node-a\nhost-a\n:443"))
+	require.NoError(t, err)
+	a2, err := ccStatelessResetKeyFromTLS(cert, key, []byte("node-a\nhost-a\n:443"))
+	require.NoError(t, err)
+	b, err := ccStatelessResetKeyFromTLS(cert, key, []byte("node-b\nhost-b\n:443"))
+	require.NoError(t, err)
+	c, err := ccStatelessResetKeyFromTLS(cert, key, []byte("node-a\nhost-a\n:8443"))
+	require.NoError(t, err)
+	assert.Equal(t, *a1, *a2)
+	assert.NotEqual(t, *a1, *b)
+	assert.NotEqual(t, *a1, *c)
+	assert.NotEqual(t, ccNodeSalt(":443"), ccNodeSalt(":8443"))
+	assert.Equal(t, ccNodeSalt(":443"), ccNodeSalt(":443"))
 }
