@@ -93,6 +93,7 @@ type serverConfig struct {
 	Outbounds             []serverConfigOutboundEntry `mapstructure:"outbounds"`
 	TrafficStats          serverConfigTrafficStats    `mapstructure:"trafficStats"`
 	Masquerade            serverConfigMasquerade      `mapstructure:"masquerade"`
+	CCTorrent             *serverConfigCCTorrent      `mapstructure:"ccTorrent"` // FORK (cc), see cc_torrent.go
 }
 
 type serverConfigRealm struct {
@@ -1515,7 +1516,7 @@ func (c *serverConfig) fillTrafficLogger(hyConfig *server.Config) error {
 	if c.TrafficStats.Listen != "" {
 		tss := trafficlogger.NewTrafficStatsServer(c.TrafficStats.Secret)
 		hyConfig.TrafficLogger = tss
-		go runTrafficStatsServer(c.TrafficStats.Listen, tss)
+		go runTrafficStatsServer(c.TrafficStats.Listen, ccTrafficStatsHandler(hyConfig, c.TrafficStats.Secret, tss)) // FORK (cc)
 	}
 	return nil
 }
@@ -1694,6 +1695,7 @@ func (c *serverConfig) Config() (*server.Config, error) {
 		c.fillUDPIdleTimeout,
 		c.fillAuthenticator,
 		c.fillEventLogger,
+		c.fillCCTorrent, // FORK (cc): before fillTrafficLogger
 		c.fillTrafficLogger,
 		c.fillMasqHandler,
 	}

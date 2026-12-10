@@ -234,6 +234,11 @@ func TestServerConfig(t *testing.T) {
 			ListenHTTPS: ":443",
 			ForceHTTPS:  true,
 		},
+		// FORK (cc)
+		CCTorrent: &serverConfigCCTorrent{
+			Webhook:       "http://127.0.0.1:9000/hy2/torrent",
+			Deduplication: 60,
+		},
 	})
 }
 

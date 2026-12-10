@@ -226,6 +226,7 @@ func (h *h3sHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 							RequestHook:   h.config.RequestHook,
 							Outbound:      h.config.Outbound,
 							RequestInfo:   &RequestInfo{AuthID: id, ClientAddr: h.conn.RemoteAddr()},
+							CC:            h.config.CC, // FORK (cc)
 						},
 						&udpEventLoggerImpl{h.conn, id, h.config.EventLogger},
 						h.config.UDPIdleTimeout,
@@ -289,6 +290,10 @@ func (h *h3sHandler) handleTCPRequest(stream *utils.QStream) {
 		return
 	}
 	streamStats.ReqAddr.Store(reqAddr)
+	// FORK (cc): per-user port restriction, see cc_server.go
+	if h.ccRejectTCP(stream, reqAddr) {
+		return
+	}
 	// Call the hook if set
 	var putback []byte
 	var hooked bool
@@ -333,6 +338,11 @@ func (h *h3sHandler) handleTCPRequest(stream *utils.QStream) {
 		_ = protocol.WriteTCPResponse(stream, true, "Connected")
 	}
 	streamStats.State.Store(StreamStateEstablished)
+	// FORK (cc): BitTorrent inspection of the client->target direction, see cc_server.go
+	clientRw, putback, cut := h.ccInspectTCP(stream, tConn, putback, reqAddr)
+	if cut {
+		return
+	}
 	// Put back the data if the hook requested
 	if len(putback) > 0 {
 		n, _ := tConn.Write(putback)
@@ -340,10 +350,10 @@ func (h *h3sHandler) handleTCPRequest(stream *utils.QStream) {
 	}
 	// Start proxying
 	if trafficLogger != nil {
-		err = copyTwoWayEx(h.authID, stream, tConn, trafficLogger, streamStats)
+		err = copyTwoWayEx(h.authID, clientRw, tConn, trafficLogger, streamStats) // FORK (cc): clientRw
 	} else {
 		// Use the fast path if no traffic logger is set
-		err = copyTwoWay(stream, tConn)
+		err = copyTwoWay(clientRw, tConn) // FORK (cc): clientRw
 	}
 	if h.config.EventLogger != nil {
 		h.config.EventLogger.TCPError(h.conn.RemoteAddr(), h.authID, reqAddr, err)
@@ -374,6 +384,7 @@ type udpIOImpl struct {
 	RequestHook   RequestHook
 	Outbound      Outbound
 	RequestInfo   *RequestInfo
+	CC            *CCConfig // FORK (cc)
 
 	lastAddr string // Address of the last message received
 }
@@ -398,6 +409,10 @@ func (io *udpIOImpl) ReceiveMessage() (*protocol.UDPMessage, error) {
 				_ = io.Conn.CloseWithError(closeErrCodeTrafficLimitReached, "")
 				return nil, errDisconnect
 			}
+		}
+		// FORK (cc): BitTorrent detection and per-user port restriction, see cc_server.go
+		if io.ccDropDatagram(udpMsg) {
+			continue
 		}
 		return udpMsg, nil
 	}
