@@ -93,7 +93,8 @@ type serverConfig struct {
 	Outbounds             []serverConfigOutboundEntry `mapstructure:"outbounds"`
 	TrafficStats          serverConfigTrafficStats    `mapstructure:"trafficStats"`
 	Masquerade            serverConfigMasquerade      `mapstructure:"masquerade"`
-	CCTorrent             *serverConfigCCTorrent      `mapstructure:"ccTorrent"` // FORK (cc), see cc_torrent.go
+
+	ccUserTags *ccUserTagStore // FORK (cc): store of auth.tags, set if the ACL rules use it, see cc_acl.go
 }
 
 type serverConfigRealm struct {
@@ -1315,7 +1316,7 @@ func (c *serverConfig) fillOutboundConfig(hyConfig *server.Config) error {
 	}
 	hasACL := aclField != ""
 	if hasACL {
-		uOb, err = outbounds.NewACLEngine(aclRules, obs, c.geoLoader())
+		uOb, err = c.ccNewACLEngine(aclRules, obs) // FORK (cc): was outbounds.NewACLEngine, see cc_acl.go
 		if err != nil {
 			return configError{Field: aclField, Err: err}
 		}
@@ -1516,7 +1517,7 @@ func (c *serverConfig) fillTrafficLogger(hyConfig *server.Config) error {
 	if c.TrafficStats.Listen != "" {
 		tss := trafficlogger.NewTrafficStatsServer(c.TrafficStats.Secret)
 		hyConfig.TrafficLogger = tss
-		go runTrafficStatsServer(c.TrafficStats.Listen, ccTrafficStatsHandler(hyConfig, c.TrafficStats.Secret, tss)) // FORK (cc)
+		go runTrafficStatsServer(c.TrafficStats.Listen, c.ccTrafficStatsHandler(tss)) // FORK (cc): was tss, see cc_acl.go
 	}
 	return nil
 }
@@ -1695,7 +1696,6 @@ func (c *serverConfig) Config() (*server.Config, error) {
 		c.fillUDPIdleTimeout,
 		c.fillAuthenticator,
 		c.fillEventLogger,
-		c.fillCCTorrent, // FORK (cc): before fillTrafficLogger
 		c.fillTrafficLogger,
 		c.fillMasqHandler,
 	}

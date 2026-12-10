@@ -168,7 +168,8 @@ func TestServerConfig(t *testing.T) {
 			},
 			Rules: []serverConfigACLRule{
 				{Outbound: "alice_exit", Match: `auth.id == "alice"`},
-				{Outbound: "default", Match: "dst.port == 53", Hijack: "1.1.1.1"},
+				{Outbound: "default", Match: "dst.port == 53", Hijack: "1.1.1.1",
+					Webhook: &serverConfigACLRuleWebhook{URL: "http://127.0.0.1:9000/hy2/acl", Deduplication: 60}}, // FORK (cc): Webhook
 				{Legacy: "reject(geoip:cn)"},
 				{LegacyFile: "legacy_acl.txt"},
 			},
@@ -233,11 +234,6 @@ func TestServerConfig(t *testing.T) {
 			ListenHTTP:  ":80",
 			ListenHTTPS: ":443",
 			ForceHTTPS:  true,
-		},
-		// FORK (cc)
-		CCTorrent: &serverConfigCCTorrent{
-			Webhook:       "http://127.0.0.1:9000/hy2/torrent",
-			Deduplication: 60,
 		},
 	})
 }

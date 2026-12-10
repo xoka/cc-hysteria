@@ -25,6 +25,7 @@ var errRejected = errors.New("rejected")
 type aclEngine struct {
 	RuleSet acl.CompiledRuleSet[PluggableOutbound]
 	Default PluggableOutbound
+	cc      *ccACL // FORK (cc): nil = upstream behaviour, see cc_acl.go
 }
 
 type OutboundEntry struct {
@@ -39,7 +40,7 @@ func NewACLEngine(rules []acl.Rule, outbounds []OutboundEntry, geoLoader acl.Geo
 	if err != nil {
 		return nil, err
 	}
-	return &aclEngine{rs, obMap["default"]}, nil
+	return &aclEngine{RuleSet: rs, Default: obMap["default"]}, nil // FORK (cc): keyed fields
 }
 
 func outboundsToMap(outbounds []OutboundEntry) map[string]PluggableOutbound {
@@ -97,16 +98,25 @@ func (a *aclEngine) handle(reqAddr *AddrEx, proto acl.Protocol) PluggableOutboun
 }
 
 func (a *aclEngine) TCP(reqAddr *AddrEx) (net.Conn, error) {
+	if a.cc != nil { // FORK (cc)
+		return a.ccTCP(reqAddr)
+	}
 	ob := a.handle(reqAddr, acl.ProtocolTCP)
 	return ob.TCP(reqAddr)
 }
 
 func (a *aclEngine) UDP(reqAddr *AddrEx) (UDPConn, error) {
+	if a.cc != nil { // FORK (cc)
+		return a.ccUDP(reqAddr)
+	}
 	ob := a.handle(reqAddr, acl.ProtocolUDP)
 	return ob.UDP(reqAddr)
 }
 
 func (a *aclEngine) CheckUDP(reqAddr *AddrEx) error {
+	if a.cc != nil { // FORK (cc)
+		return a.ccCheckUDP(reqAddr)
+	}
 	ob := a.handle(reqAddr, acl.ProtocolUDP)
 	return ob.CheckUDP(reqAddr)
 }

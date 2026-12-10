@@ -139,6 +139,9 @@ acl:
     - outbound: default
       match: dst.port == 53
       hijack: 1.1.1.1
+      webhook: # FORK (cc)
+        url: http://127.0.0.1:9000/hy2/acl
+        deduplication: 60
     - legacy: reject(geoip:cn)
     - legacyFile: legacy_acl.txt
   rulesFile: acl_rules.yaml
@@ -170,11 +173,6 @@ outbounds:
 trafficStats:
   listen: :9999
   secret: its_me_mario
-
-# FORK (cc)
-ccTorrent:
-  webhook: http://127.0.0.1:9000/hy2/torrent
-  deduplication: 60
 
 masquerade:
   type: proxy

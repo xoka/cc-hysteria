@@ -16,6 +16,11 @@ type Request struct {
 	IPv6       net.IP   // Resolved IPv6 address, if any
 	AuthID     string   // ID returned by the authenticator
 	ClientAddr net.Addr // Client's address, can be nil
+
+	// FORK (cc): see cc_user_tags.go and CC-FORK.md.
+	Protocol string     // Application protocol recognised from content ("bittorrent"), "" = unknown
+	UserTags *UserTags  // Store of per-user tags read by auth.tags, can be nil
+	ccTags   ccTagState // Tag snapshot and time resolved once per Match
 }
 
 // Env is the environment that rule expressions are evaluated against.
@@ -25,6 +30,9 @@ type Env struct {
 	Dst    Dst    `expr:"dst"`
 	Auth   Auth   `expr:"auth"`
 	Client Client `expr:"client"`
+
+	// FORK (cc): application protocol recognised from content, "" = unknown
+	Protocol string `expr:"protocol"`
 }
 
 // Dst describes the destination of a request.
@@ -40,6 +48,9 @@ type Dst struct {
 // Auth describes the authentication result of the client.
 type Auth struct {
 	ID string `expr:"id"`
+
+	// FORK (cc): active (non-expired) tags of the user, see cc_user_tags.go
+	Tags []string `expr:"tags"`
 }
 
 // Client describes the client connection.
@@ -109,6 +120,8 @@ func newEnv(req *Request, clientIP netip.Addr, clientPort uint16) *Env {
 	if clientIP.IsValid() {
 		env.Client.IP = clientIP.String()
 	}
+	env.Protocol = req.Protocol                        // FORK (cc)
+	env.Auth.Tags = req.ccTags.activeNames(req.AuthID) // FORK (cc)
 	return env
 }
 

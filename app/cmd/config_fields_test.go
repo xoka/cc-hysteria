@@ -21,6 +21,9 @@ func unsetFields(v reflect.Value, path string) []string {
 		var unset []string
 		for i := range v.NumField() {
 			f := v.Type().Field(i)
+			if !f.IsExported() { // FORK (cc): runtime state, not config (serverConfig.ccUserTags)
+				continue
+			}
 			name := f.Tag.Get("mapstructure")
 			if name == "" {
 				name = f.Name

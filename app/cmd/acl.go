@@ -29,6 +29,8 @@ type serverConfigACLRule struct {
 	Hijack     string `mapstructure:"hijack" yaml:"hijack,omitempty"`
 	Legacy     string `mapstructure:"legacy" yaml:"legacy,omitempty"`
 	LegacyFile string `mapstructure:"legacyFile" yaml:"legacyFile,omitempty"`
+
+	Webhook *serverConfigACLRuleWebhook `mapstructure:"webhook" yaml:"webhook,omitempty"` // FORK (cc), see cc_acl.go
 }
 
 // aclRules converts the ACL config into a list of rules.
@@ -84,6 +86,10 @@ func convertACLRules(entries []serverConfigACLRule) ([]acl.Rule, error) {
 		if forms != 1 {
 			return nil, fmt.Errorf("%s: exactly one of outbound, legacy and legacyFile must be set", src)
 		}
+		webhook, err := e.ccWebhook(src, isRule) // FORK (cc)
+		if err != nil {
+			return nil, err
+		}
 		switch {
 		case isRule:
 			if e.Outbound == "" {
@@ -94,6 +100,7 @@ func convertACLRules(entries []serverConfigACLRule) ([]acl.Rule, error) {
 				Match:    e.Match,
 				Hijack:   e.Hijack,
 				Source:   src,
+				Webhook:  webhook, // FORK (cc)
 			})
 		case e.Legacy != "":
 			rs, err := acl.TranslateText(e.Legacy, src)

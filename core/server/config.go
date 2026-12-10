@@ -41,7 +41,6 @@ type Config struct {
 	EventLogger           EventLogger
 	TrafficLogger         TrafficLogger
 	MasqHandler           http.Handler
-	CC                    *CCConfig // FORK (cc): nil = upstream behaviour, see cc_config.go
 }
 
 // fill fills the fields that are not set by the user with default values when possible,
