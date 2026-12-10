@@ -184,6 +184,12 @@ func ccBencodeString(b []byte, i int) (start, end int) {
 			return -1, -1
 		}
 		n = n*10 + int(b[i]-'0')
+		// A string can never be longer than the datagram itself. Bounding n by len(b)
+		// keeps it far from overflow on 32-bit platforms (int is 32 bits there and 18
+		// digits would wrap negative, turning the slice bounds below into a panic).
+		if n > len(b) {
+			return -1, -1
+		}
 		digits++
 		i++
 	}

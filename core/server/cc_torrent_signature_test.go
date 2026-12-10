@@ -207,6 +207,23 @@ func TestCCBencodeDepthLimit(t *testing.T) {
 	assert.Equal(t, ccTorrentNone, ccTorrentDatagramKind(msg))
 }
 
+// FORK (cc): a declared string length is bounded by the datagram length while it is
+// parsed, so 18 digits can never wrap a 32-bit int into a negative slice bound.
+func TestCCBencodeStringLengthBound(t *testing.T) {
+	for _, msg := range []string{
+		"d1:t999999999999999999:x1:y1:qe",
+		"d1:t9223372036854775807:x1:y1:qe",
+		"d1:t2147483648:aa1:y1:qe",
+		"d1:t5:aa1:y1:qe",
+	} {
+		assert.NotPanics(t, func() { ccTorrentDatagramKind([]byte(msg)) }, msg)
+		assert.Equal(t, ccTorrentNone, ccTorrentDatagramKind([]byte(msg)), msg)
+	}
+	start, end := ccBencodeString([]byte("2147483648:aa"), 0)
+	assert.Equal(t, -1, start)
+	assert.Equal(t, -1, end)
+}
+
 func TestCCSignatureAllocs(t *testing.T) {
 	dht := []byte(ccTestKRPCMessages()["announce_peer query"])
 	quic := ccTestQUICShort(0x41)
