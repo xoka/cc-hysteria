@@ -191,8 +191,10 @@ const (
 	keyAuthID keyFields = 1 << iota
 	keyClientIP
 	keyClientPort
+	keyProtocol // FORK (cc)
+	keyAuthTags // FORK (cc)
 
-	keyAll = keyAuthID | keyClientIP | keyClientPort
+	keyAll = keyAuthID | keyClientIP | keyClientPort | keyProtocol | keyAuthTags // FORK (cc): + keyProtocol, keyAuthTags
 )
 
 // usageVisitor is an expr patcher that records which optional env fields an
@@ -204,6 +206,8 @@ type usageVisitor struct {
 
 	clientIdents  int // Number of "client" identifiers
 	clientMembers int // Number of "client.ip" / "client.port" member accesses
+	authIdents    int // FORK (cc): number of "auth" identifiers
+	authMembers   int // FORK (cc): number of "auth.id" / "auth.tags" member accesses
 }
 
 func (v *usageVisitor) Visit(node *ast.Node) {
@@ -213,12 +217,18 @@ func (v *usageVisitor) Visit(node *ast.Node) {
 		case "$env":
 			v.Fields |= keyAll
 		case "auth":
-			v.Fields |= keyAuthID
+			v.authIdents++ // FORK (cc): was v.Fields |= keyAuthID; auth.id / auth.tags are told apart below
+		case "protocol": // FORK (cc)
+			v.Fields |= keyProtocol
 		case "client":
 			v.clientIdents++
 		}
 	case *ast.MemberNode:
 		ident, ok := n.Node.(*ast.IdentifierNode)
+		if ok && ident.Value == "auth" { // FORK (cc)
+			v.visitAuthMember(n)
+			return
+		}
 		if !ok || ident.Value != "client" {
 			return
 		}
@@ -244,6 +254,9 @@ func (v *usageVisitor) fields() keyFields {
 		// "client" is used in some way other than client.ip / client.port,
 		// e.g. assigned to a variable. Be conservative.
 		f |= keyClientIP | keyClientPort
+	}
+	if v.authIdents > v.authMembers { // FORK (cc): "auth" used as a whole, be conservative
+		f |= keyAuthID | keyAuthTags
 	}
 	return f
 }

@@ -19,6 +19,9 @@ type Rule struct {
 	Match    string // Boolean expr expression. Empty means always match.
 	Hijack   string // Optional IP address to redirect the request to
 	Source   string // Where the rule came from, used in error messages (e.g. "line 3", "rules[2]")
+
+	// FORK (cc): optional event sent when the rule matches, see cc_rule_webhook.go
+	Webhook *RuleWebhook
 }
 
 type CompiledRuleSet[O Outbound] interface {
@@ -47,6 +50,9 @@ type matchCacheKey struct {
 	AuthID     string
 	ClientIP   netip.Addr
 	ClientPort uint16
+	Protocol   string // FORK (cc)
+	TagGen     uint64 // FORK (cc): generation of the tag snapshot
+	TagMask    uint64 // FORK (cc): active tags of the user in that snapshot
 }
 
 type compiledRuleSetImpl[O Outbound] struct {
@@ -81,6 +87,13 @@ func (s *compiledRuleSetImpl[O]) Match(req *Request) (O, net.IP) {
 	}
 	if s.Fields&keyClientPort != 0 {
 		key.ClientPort = clientPort
+	}
+	if s.Fields&keyProtocol != 0 { // FORK (cc)
+		key.Protocol = r.Protocol
+	}
+	if s.Fields&keyAuthTags != 0 { // FORK (cc): resolved once, used by both the key and the env
+		r.ccTags = r.UserTags.resolve()
+		key.TagGen, key.TagMask = r.ccTags.key(r.AuthID)
 	}
 	if result, ok := s.Cache.Get(key); ok {
 		return result.Outbound, result.Hijack
